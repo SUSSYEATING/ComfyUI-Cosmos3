@@ -26,33 +26,38 @@ _INVERSE_IMAGE_RESOLUTION_TEMPLATE = "This image is not of {height}x{width} reso
 
 
 def _load_tokenizer_auto(model_dir_or_repo: str):
-    if os.path.isdir(model_dir_or_repo):
-        sub = os.path.join(model_dir_or_repo, "text_tokenizer")
-        tok_path = sub if os.path.isdir(sub) else model_dir_or_repo
-        return AutoTokenizer.from_pretrained(tok_path, local_files_only=True)
+    from .loader import ALLOWED_COSMOS3_REPOS, validate_aux_source
 
-    # HF repo ID: try text_tokenizer subfolder first, then repo root; offline-first
+    safe_src = validate_aux_source(model_dir_or_repo)
+    if safe_src not in ALLOWED_COSMOS3_REPOS:
+        sub = os.path.join(safe_src, "text_tokenizer")
+        tok_path = sub if os.path.isdir(sub) else safe_src
+        return AutoTokenizer.from_pretrained(tok_path, local_files_only=True, trust_remote_code=False)
+
+    # Allowlisted HF repo ID: try root and text_tokenizer subfolder; offline-first, no remote code
     for subfolder in (None, "text_tokenizer"):
         kw = {"subfolder": subfolder} if subfolder else {}
         try:
-            return AutoTokenizer.from_pretrained(model_dir_or_repo, local_files_only=True, **kw)
+            return AutoTokenizer.from_pretrained(safe_src, local_files_only=True, trust_remote_code=False, **kw)
         except Exception:
             pass
     for subfolder in (None, "text_tokenizer"):
         kw = {"subfolder": subfolder} if subfolder else {}
         try:
-            return AutoTokenizer.from_pretrained(model_dir_or_repo, local_files_only=False, **kw)
+            return AutoTokenizer.from_pretrained(safe_src, local_files_only=False, trust_remote_code=False, **kw)
         except Exception:
             pass
-    return AutoTokenizer.from_pretrained(model_dir_or_repo)
+    return AutoTokenizer.from_pretrained(safe_src, trust_remote_code=False)
 
 
 class Cosmos3TextEncoderWrapper:
     """Wraps the Cosmos3 tokenizer (Nemotron on Edge, Qwen2 on Nano/Super)."""
 
     def __init__(self, model_dir_or_repo: str, tokenizer=None):
-        self.model_dir = model_dir_or_repo
-        self.tokenizer = tokenizer if tokenizer is not None else _load_tokenizer_auto(model_dir_or_repo)
+        from .loader import validate_aux_source
+
+        self.model_dir = validate_aux_source(model_dir_or_repo)
+        self.tokenizer = tokenizer if tokenizer is not None else _load_tokenizer_auto(self.model_dir)
         self._eos_token_id = self.tokenizer.eos_token_id
         self._vision_start_id = self.tokenizer.convert_tokens_to_ids("<|vision_start|>")
 
@@ -113,12 +118,15 @@ class Cosmos3TextEncoderWrapper:
         return list(ids) + [self._eos_token_id, self._vision_start_id]
 
     def default_negative_prompt(self) -> str:
-        if os.path.isdir(self.model_dir):
-            neg_path = os.path.join(self.model_dir, "assets", "negative_prompt.json")
-            if os.path.exists(neg_path):
+        from .loader import ALLOWED_COSMOS3_REPOS, resolve_aux_file
+
+        if self.model_dir not in ALLOWED_COSMOS3_REPOS:
+            try:
+                neg_path = resolve_aux_file(self.model_dir, "assets/negative_prompt.json")
                 with open(neg_path, "r", encoding="utf-8") as f:
                     return json.dumps(json.load(f))
-            return ""
+            except FileNotFoundError:
+                return ""
         for local_only in (True, False):
             try:
                 p = hf_hub_download(self.model_dir, "assets/negative_prompt.json", local_files_only=local_only)

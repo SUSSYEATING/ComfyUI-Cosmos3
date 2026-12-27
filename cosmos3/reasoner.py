@@ -27,7 +27,7 @@ from transformers import AutoTokenizer
 import comfy.model_management
 
 from .convrot_ops import apply_convrot_to_module
-from .loader import resolve_aux_file, resolve_checkpoint_target
+from .loader import resolve_aux_file, resolve_checkpoint_target, validate_aux_source, validate_cosmos3_shard_paths
 
 
 # =============================================================================
@@ -553,6 +553,7 @@ def clear_reasoner_cache() -> None:
 
 
 def _extract_und_sd(shard_paths: List[str]) -> dict[str, torch.Tensor]:
+    validated = validate_cosmos3_shard_paths(shard_paths)
     und_sd: dict[str, torch.Tensor] = {}
     skip_tokens = (
         "_moe_gen",
@@ -569,7 +570,7 @@ def _extract_und_sd(shard_paths: List[str]) -> dict[str, torch.Tensor]:
         "audio_",
         "rotary_emb.inv_freq",
     )
-    for sp in shard_paths:
+    for sp in validated:
         sd = safetensors_load_file(sp, device="cpu")
         for k, v in sd.items():
             if any(tok in k for tok in skip_tokens):
@@ -581,6 +582,8 @@ def _extract_und_sd(shard_paths: List[str]) -> dict[str, torch.Tensor]:
 
 def load_cosmos3_edge_reasoner_bundle(checkpoint: str, base_repo: str = "auto") -> dict:
     shard_paths, aux_source = resolve_checkpoint_target(checkpoint, base_repo=base_repo)
+    shard_paths = validate_cosmos3_shard_paths(shard_paths)
+    aux_source = validate_aux_source(aux_source)
     key = (tuple(shard_paths), aux_source)
     if _REASONER_CACHE["key"] == key and _REASONER_CACHE["bundle"] is not None:
         return _REASONER_CACHE["bundle"]
@@ -596,11 +599,11 @@ def load_cosmos3_edge_reasoner_bundle(checkpoint: str, base_repo: str = "auto") 
     if "vision_config" not in cfg or "text_config" not in cfg:
         raise ValueError(f"Checkpoint '{aux_source}' does not include Cosmos3-Edge VLM vision/text configs.")
 
-    # Tokenizer (offline-first)
+    # Tokenizer (offline-first, no remote code)
     try:
-        tokenizer = AutoTokenizer.from_pretrained(aux_source, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(aux_source, local_files_only=True, trust_remote_code=False)
     except Exception:
-        tokenizer = AutoTokenizer.from_pretrained(aux_source, local_files_only=False)
+        tokenizer = AutoTokenizer.from_pretrained(aux_source, local_files_only=False, trust_remote_code=False)
 
     model = Cosmos3EdgeReasonerModel(cfg).to(dtype=dtype)
 

@@ -210,7 +210,9 @@ class Cosmos3AudioVAE:
     _DEC_OUT_CHANNELS   = 2
 
     def __init__(self, model_dir: str):
-        self._model_dir = model_dir
+        from .loader import validate_aux_source
+
+        self._model_dir = validate_aux_source(model_dir)
         self._decoder: Cosmos3AudioDecoder | None = None
 
     # ------------------------------------------------------------------
@@ -241,12 +243,12 @@ class Cosmos3AudioVAE:
         Tensor, shape (B, 2, N), float32, CPU, clamped to [-1, 1].
         N = T_s * 1920.
         """
-        import os
         import comfy.utils
         import comfy.model_management
+        from .loader import resolve_aux_file
 
-        ckpt_path = os.path.join(
-            self._model_dir, "sound_tokenizer", "diffusion_pytorch_model.safetensors"
+        ckpt_path = resolve_aux_file(
+            self._model_dir, "sound_tokenizer/diffusion_pytorch_model.safetensors"
         )
 
         # ── Load weights if not yet loaded ──

@@ -80,22 +80,50 @@ _SINGLE_FILENAMES = (
 )
 
 
+def _validate_shard_filename(transformer_dir_abs: str, shard_name: str) -> str:
+    """Validate lexically that a shard filename stays strictly inside `transformer_dir_abs` (preserves user symlinks/mapped drives)."""
+    if not isinstance(shard_name, str):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    s = shard_name.strip()
+    if not s or "\0" in s or ":" in s or s.startswith(("/", "\\")):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    parts = s.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    if not s.lower().endswith(".safetensors"):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    cand_abs = os.path.abspath(os.path.join(transformer_dir_abs, s))
+    try:
+        common = os.path.commonpath([os.path.normcase(transformer_dir_abs), os.path.normcase(cand_abs)])
+    except ValueError:
+        raise ValueError("Invalid Cosmos3 shard path.") from None
+    if common != os.path.normcase(transformer_dir_abs) or os.path.normcase(cand_abs) == os.path.normcase(transformer_dir_abs):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    if not os.path.isfile(cand_abs):
+        raise ValueError("Invalid Cosmos3 shard path.")
+    return cand_abs
+
+
 def resolve_shard_files(transformer_dir: str):
-    """Return the transformer's safetensors files, sharded or single-file."""
+    """Return the transformer's safetensors files, sharded or single-file, strictly inside `transformer_dir`."""
+    tdir_abs = os.path.abspath(transformer_dir)
     for name in _INDEX_FILENAMES:
-        index_path = os.path.join(transformer_dir, name)
-        if os.path.exists(index_path):
+        index_path = os.path.join(tdir_abs, name)
+        if os.path.isfile(index_path):
             with open(index_path, "r", encoding="utf-8") as f:
                 index = json.load(f)
-            shards = sorted(set(index["weight_map"].values()))
-            return [os.path.join(transformer_dir, s) for s in shards]
+            weight_map = index.get("weight_map") if isinstance(index, dict) else None
+            if not isinstance(weight_map, dict) or not weight_map:
+                raise ValueError("Invalid Cosmos3 shard index.")
+            shards = sorted(set(weight_map.values()))
+            return [_validate_shard_filename(tdir_abs, s) for s in shards]
 
     for name in _SINGLE_FILENAMES:
-        single = os.path.join(transformer_dir, name)
-        if os.path.exists(single):
-            return [single]
+        single = os.path.join(tdir_abs, name)
+        if os.path.isfile(single):
+            return [_validate_shard_filename(tdir_abs, name)]
 
     raise FileNotFoundError(
-        f"No transformer weights found in {transformer_dir}. Expected one of "
+        f"No transformer weights found in Cosmos3 model directory. Expected one of "
         f"{_INDEX_FILENAMES} or {_SINGLE_FILENAMES}."
     )

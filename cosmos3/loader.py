@@ -40,47 +40,159 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Folder registration & checkpoint discovery (zero hardcoded paths)
+# Folder registration, strict path containment & checkpoint discovery
 # ---------------------------------------------------------------------------
+
+ALLOWED_COSMOS3_REPOS = (
+    "nvidia/Cosmos3-Edge",
+    "nvidia/Cosmos3-Nano",
+    "nvidia/Cosmos3-Super",
+    "nvidia/Cosmos3-Super-Text2Image",
+    "nvidia/Cosmos3-Super-Text2Image-4Step",
+    "nvidia/Cosmos3-Super-Image2Video",
+    "nvidia/Cosmos3-Super-Image2Video-4Step",
+)
 
 _DEFAULT_COSMOS3_DIR = Path(folder_paths.models_dir) / "cosmos3"
 if "cosmos3" not in folder_paths.folder_names_and_paths:
     folder_paths.add_model_folder_path("cosmos3", str(_DEFAULT_COSMOS3_DIR))
 
 
+def _assert_safe_relative_name(value: str, err_msg: str = "Invalid Cosmos3 path.") -> str:
+    """Reject non-string, empty, NUL, drive/UNC, absolute, or `..` inputs BEFORE touching the filesystem."""
+    if not isinstance(value, str):
+        raise ValueError(err_msg)
+    s = value.strip()
+    if not s or "\0" in s or ":" in s or s.startswith(("/", "\\")):
+        raise ValueError(err_msg)
+    parts = s.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(err_msg)
+    return s
+
+
+def _is_under_roots(path: str, roots: List[Path]) -> bool:
+    """Lexical containment check (no filesystem access): supports user symlinks, junctions, and mapped drives."""
+    if not isinstance(path, str) or not path or "\0" in path:
+        return False
+    p_abs = os.path.normcase(os.path.abspath(path))
+    for root in roots:
+        r_abs = os.path.normcase(os.path.abspath(str(root)))
+        try:
+            if p_abs != r_abs and os.path.commonpath([r_abs, p_abs]) == r_abs:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_cosmos3_roots() -> List[Path]:
     roots: List[Path] = []
+    seen = set()
+
+    def _add(p: Path):
+        ap = os.path.abspath(str(p))
+        key = os.path.normcase(ap)
+        if key not in seen:
+            seen.add(key)
+            roots.append(Path(ap))
+
     try:
         for p in folder_paths.get_folder_paths("cosmos3"):
-            pp = Path(p)
-            if pp not in roots:
-                roots.append(pp)
+            _add(Path(p))
     except Exception:
         pass
     for key in ("diffusion_models", "unet", "checkpoints"):
         try:
             for p in folder_paths.get_folder_paths(key):
                 cand = Path(p).parent / "cosmos3"
-                if cand.exists() and cand not in roots:
-                    roots.append(cand)
+                if cand.exists():
+                    _add(cand)
         except Exception:
             pass
-    if _DEFAULT_COSMOS3_DIR not in roots:
-        roots.append(_DEFAULT_COSMOS3_DIR)
+    _add(_DEFAULT_COSMOS3_DIR)
     return roots
 
 
 def _get_diffusion_roots() -> List[Path]:
     roots: List[Path] = []
+    seen = set()
     for key in ("diffusion_models", "unet", "checkpoints"):
         try:
             for p in folder_paths.get_folder_paths(key):
-                pp = Path(p)
-                if pp not in roots:
-                    roots.append(pp)
+                ap = os.path.abspath(str(p))
+                k = os.path.normcase(ap)
+                if k not in seen:
+                    seen.add(k)
+                    roots.append(Path(ap))
         except Exception:
             pass
     return roots
+
+
+def get_allowed_cosmos3_model_roots() -> List[Path]:
+    """All registered folders permitted to hold Cosmos3 checkpoint shards."""
+    return get_cosmos3_roots() + _get_diffusion_roots()
+
+
+def validate_cosmos3_shard_paths(shard_paths) -> List[str]:
+    """Normalize and verify every shard path stays strictly inside allowed Cosmos3 model folders.
+
+    Checks lexical containment BEFORE touching the filesystem (prevents UNC/NTLM leaks and
+    existence oracles) while following user-placed links/junctions inside model folders as ComfyUI does.
+    """
+    err = ValueError("Invalid Cosmos3 shard path.")
+    if not isinstance(shard_paths, (list, tuple)) or not shard_paths:
+        raise err
+    roots = get_allowed_cosmos3_model_roots()
+    validated: List[str] = []
+    for raw in shard_paths:
+        if not isinstance(raw, str) or not raw or "\0" in raw:
+            raise err
+        p_abs = os.path.abspath(raw)
+        if not p_abs.lower().endswith(".safetensors"):
+            raise err
+        if not _is_under_roots(p_abs, roots):
+            raise err
+        if not os.path.isfile(p_abs):
+            raise err
+        validated.append(p_abs)
+    return validated
+
+
+def validate_aux_source(aux_source: str) -> str:
+    """Verify `aux_source` is either an allowlisted official NVIDIA Cosmos3 HF repo or a folder inside models/cosmos3/."""
+    err = ValueError("Invalid Cosmos3 base repository or model directory.")
+    if not isinstance(aux_source, str):
+        raise err
+    s = aux_source.strip()
+    if not s or "\0" in s:
+        raise err
+    if s in ALLOWED_COSMOS3_REPOS:
+        return s
+    roots = get_cosmos3_roots()
+    if _is_under_roots(s, roots) and os.path.isdir(s):
+        return os.path.abspath(s)
+    raise err
+
+
+def cosmos3_base_repo_options() -> List[str]:
+    """Dropdown options for `base_repo`: `auto`, allowlisted official repos, and folders under models/cosmos3/."""
+    opts: List[str] = ["auto", *ALLOWED_COSMOS3_REPOS]
+    seen = set(opts)
+    for root in get_cosmos3_roots():
+        if not root.exists():
+            continue
+        for item in sorted(root.iterdir()):
+            if (
+                item.is_dir()
+                and _is_under_roots(str(item), [root])
+                and (item / "transformer" / "config.json").is_file()
+            ):
+                if item.name not in seen:
+                    seen.add(item.name)
+                    opts.append(item.name)
+    return opts
 
 
 def discover_cosmos3_checkpoints() -> Dict[str, Path]:
@@ -90,15 +202,19 @@ def discover_cosmos3_checkpoints() -> Dict[str, Path]:
         if not root.exists():
             continue
         for item in sorted(root.iterdir()):
-            if item.is_file() and item.suffix == ".safetensors":
+            if not _is_under_roots(str(item), [root]):
+                continue
+            if item.is_file() and item.suffix.lower() == ".safetensors":
                 found.setdefault(item.name, item)
-            elif item.is_dir() and (item / "transformer" / "config.json").exists():
+            elif item.is_dir() and (item / "transformer" / "config.json").is_file():
                 found.setdefault(item.name, item)
     for root in _get_diffusion_roots():
         if not root.exists():
             continue
         for item in sorted(root.iterdir()):
-            if item.is_file() and item.suffix == ".safetensors" and "cosmos3" in item.name.lower():
+            if not _is_under_roots(str(item), [root]):
+                continue
+            if item.is_file() and item.suffix.lower() == ".safetensors" and "cosmos3" in item.name.lower():
                 found.setdefault(item.name, item)
     return found
 
@@ -114,8 +230,19 @@ def cosmos3_checkpoint_options() -> List[str]:
 
 
 def infer_base_repo(checkpoint_name: str, base_repo: str = "auto") -> str:
-    if base_repo and base_repo.strip() and base_repo.strip().lower() != "auto":
-        return base_repo.strip()
+    if isinstance(base_repo, str) and base_repo.strip() and base_repo.strip().lower() != "auto":
+        req = base_repo.strip()
+        if req in ALLOWED_COSMOS3_REPOS:
+            return req
+        # Otherwise must be a safe relative folder name strictly inside models/cosmos3/
+        clean = _assert_safe_relative_name(req, "Invalid Cosmos3 base_repo selection.")
+        for root in get_cosmos3_roots():
+            cand = root / clean
+            if _is_under_roots(str(cand), [root]) and cand.is_dir():
+                return os.path.abspath(str(cand))
+        raise ValueError(
+            f"Cosmos3 base_repo must be 'auto', one of {list(ALLOWED_COSMOS3_REPOS)}, or a folder under models/cosmos3/."
+        )
     low = checkpoint_name.lower()
     if "nano" in low:
         return "nvidia/Cosmos3-Nano"
@@ -133,62 +260,70 @@ def infer_base_repo(checkpoint_name: str, base_repo: str = "auto") -> str:
 
 
 def resolve_checkpoint_target(checkpoint: str, base_repo: str = "auto") -> Tuple[List[str], str]:
-    """Resolve `checkpoint` (dropdown name or path) into `(shard_paths, aux_source)` where
-    `aux_source` is either a local model directory or a Hugging Face repo ID (`nvidia/Cosmos3-*`).
-    """
-    p = Path(checkpoint)
-    if p.is_file():
-        return [str(p)], _resolve_aux_source(p.name, base_repo, local_hint=p.parent)
-    if p.is_dir() and (p / "transformer").is_dir():
-        return resolve_shard_files(str(p / "transformer")), str(p)
+    """Resolve `checkpoint` strictly inside registered Cosmos3 / diffusion model folders."""
+    clean = _assert_safe_relative_name(checkpoint, "Invalid Cosmos3 checkpoint selection.")
 
     found = discover_cosmos3_checkpoints()
-    if checkpoint in found:
-        target = found[checkpoint]
+    if clean in found:
+        target = found[clean]
         if target.is_file():
-            return [str(target)], _resolve_aux_source(target.name, base_repo, local_hint=target.parent)
-        return resolve_shard_files(str(target / "transformer")), str(target)
+            shards = validate_cosmos3_shard_paths([str(target)])
+            return shards, _resolve_aux_source(target.name, base_repo, local_hint=target.parent)
+        shards = validate_cosmos3_shard_paths(resolve_shard_files(str(target / "transformer")))
+        return shards, validate_aux_source(str(target))
 
-    # Check bare folder name inside cosmos3 roots
-    for root in get_cosmos3_roots():
-        cand = root / checkpoint
-        if cand.is_file():
-            return [str(cand)], _resolve_aux_source(cand.name, base_repo, local_hint=cand.parent)
-        if cand.is_dir() and (cand / "transformer").is_dir():
-            return resolve_shard_files(str(cand / "transformer")), str(cand)
+    # Check relative file/folder strictly inside cosmos3 or diffusion model roots
+    for root in get_allowed_cosmos3_model_roots():
+        cand = root / clean
+        if not _is_under_roots(str(cand), [root]):
+            continue
+        if cand.is_file() and cand.suffix.lower() == ".safetensors":
+            shards = validate_cosmos3_shard_paths([str(cand)])
+            return shards, _resolve_aux_source(cand.name, base_repo, local_hint=cand.parent)
+        if cand.is_dir() and (cand / "transformer").is_dir() and _is_under_roots(str(cand), get_cosmos3_roots()):
+            shards = validate_cosmos3_shard_paths(resolve_shard_files(str(cand / "transformer")))
+            return shards, validate_aux_source(str(cand))
 
-    roots_str = ", ".join(str(r) for r in get_cosmos3_roots())
     raise FileNotFoundError(
-        f"Cosmos3 checkpoint '{checkpoint}' not found. Place your `.safetensors` file (or model folder) "
-        f"in ComfyUI/models/cosmos3/ or ComfyUI/models/diffusion_models/ (searched: {roots_str})."
+        "Cosmos3 checkpoint not found in registered ComfyUI/models/cosmos3/ or ComfyUI/models/diffusion_models/ folders."
     )
 
 
 def _resolve_aux_source(ckpt_name: str, base_repo: str, local_hint: Optional[Path] = None) -> str:
     repo = infer_base_repo(ckpt_name, base_repo)
-    if os.path.isdir(repo):
-        return repo
+    if repo not in ALLOWED_COSMOS3_REPOS:
+        return validate_aux_source(repo)
     short_name = repo.split("/")[-1]
     for root in get_cosmos3_roots():
         cand = root / short_name
-        if cand.is_dir() and (cand / "transformer" / "config.json").exists():
-            return str(cand)
-    if local_hint is not None and (local_hint / "transformer" / "config.json").exists():
-        return str(local_hint)
+        if (
+            _is_under_roots(str(cand), [root])
+            and cand.is_dir()
+            and (cand / "transformer" / "config.json").is_file()
+        ):
+            return os.path.abspath(str(cand))
+    if (
+        local_hint is not None
+        and _is_under_roots(str(local_hint), get_cosmos3_roots())
+        and (local_hint / "transformer" / "config.json").is_file()
+    ):
+        return os.path.abspath(str(local_hint))
     return repo
 
 
 def resolve_aux_file(aux_source: str, rel_path: str) -> str:
-    """Resolve an auxiliary checkpoint file locally first, then offline HF cache, then HF download."""
-    if os.path.isdir(aux_source):
-        local = os.path.join(aux_source, *rel_path.split("/"))
-        if os.path.isfile(local):
-            return local
-        raise FileNotFoundError(f"Missing required file '{rel_path}' inside {aux_source}")
+    """Resolve an auxiliary checkpoint file locally (under models/cosmos3/) or from allowlisted HF repos."""
+    safe_aux = validate_aux_source(aux_source)
+    clean_rel = _assert_safe_relative_name(rel_path, "Invalid Cosmos3 auxiliary file path.")
+    if safe_aux not in ALLOWED_COSMOS3_REPOS:
+        local = os.path.join(safe_aux, *clean_rel.split("/"))
+        if not _is_under_roots(local, [Path(safe_aux)]) or not os.path.isfile(local):
+            raise FileNotFoundError("Required auxiliary file missing inside Cosmos3 model folder.")
+        return os.path.abspath(local)
     try:
-        return hf_hub_download(aux_source, rel_path, local_files_only=True)
+        return hf_hub_download(safe_aux, clean_rel, local_files_only=True)
     except Exception:
-        return hf_hub_download(aux_source, rel_path, local_files_only=False)
+        return hf_hub_download(safe_aux, clean_rel, local_files_only=False)
 
 
 # ---------------------------------------------------------------------------
@@ -373,23 +508,45 @@ def load_cosmos3_model(
     return patcher, aux_source
 
 
-def load_cosmos3_und_tower(checkpoint: str, weight_dtype: str = "default", base_repo: str = "auto") -> dict:
+class Cosmos3UndTowerHandle:
+    """Opaque in-memory handle for a validated Cosmos3 understanding tower (cannot be forged via API JSON)."""
+
+    __slots__ = ("aux_source", "unet_config", "weight_dtype", "prequant", "shard_paths")
+
+    def __init__(
+        self,
+        aux_source: str,
+        unet_config: dict,
+        weight_dtype: str,
+        prequant: bool,
+        shard_paths: List[str],
+    ):
+        self.aux_source = validate_aux_source(aux_source)
+        self.unet_config = dict(unet_config)
+        self.weight_dtype = str(weight_dtype)
+        self.prequant = bool(prequant)
+        self.shard_paths = tuple(validate_cosmos3_shard_paths(shard_paths))
+
+
+def load_cosmos3_und_tower(checkpoint: str, weight_dtype: str = "default", base_repo: str = "auto") -> Cosmos3UndTowerHandle:
     shard_paths, aux_source = resolve_checkpoint_target(checkpoint, base_repo=base_repo)
+    shard_paths = validate_cosmos3_shard_paths(shard_paths)
     unet_config = load_transformer_config(aux_source)
     with safe_open(shard_paths[0], framework="pt", device="cpu") as f:
         prequant = any(k.endswith(".comfy_quant") for k in f.keys())
-    return {
-        "aux_source": aux_source,
-        "unet_config": unet_config,
-        "weight_dtype": weight_dtype,
-        "prequant": prequant,
-        "shard_paths": shard_paths,
-    }
+    return Cosmos3UndTowerHandle(
+        aux_source=aux_source,
+        unet_config=unet_config,
+        weight_dtype=weight_dtype,
+        prequant=prequant,
+        shard_paths=shard_paths,
+    )
 
 
-def _und_weight_map(shard_paths: List[str]) -> Dict[str, str]:
+def _und_weight_map(shard_paths) -> Dict[str, str]:
+    validated = validate_cosmos3_shard_paths(list(shard_paths))
     out = {}
-    for path in shard_paths:
+    for path in validated:
         with safe_open(path, framework="pt", device="cpu") as f:
             for k in f.keys():
                 out[k] = path
@@ -397,16 +554,20 @@ def _und_weight_map(shard_paths: List[str]) -> Dict[str, str]:
 
 
 def stream_und_prefill(
-    desc: dict,
+    desc: Cosmos3UndTowerHandle,
     token_ids: torch.Tensor,
     device,
     compute_dtype: torch.dtype = torch.bfloat16,
 ) -> torch.Tensor:
+    if not isinstance(desc, Cosmos3UndTowerHandle):
+        raise TypeError("Invalid Cosmos3 understanding tower handle.")
+
     from .model import Cosmos3UndPrefiller
 
-    weight_dtype = desc["weight_dtype"]
-    prequant = desc["prequant"]
-    unet_config = dict(desc["unet_config"])
+    shard_paths = validate_cosmos3_shard_paths(list(desc.shard_paths))
+    weight_dtype = desc.weight_dtype
+    prequant = desc.prequant
+    unet_config = dict(desc.unet_config)
     use_native_mixed = (weight_dtype == "int8" or prequant) and _native_convrot_supported()
 
     if weight_dtype == "fp8_e4m3fn" and not prequant:
@@ -423,10 +584,11 @@ def stream_und_prefill(
         device=device, dtype=build_dtype, operations=operations, **unet_config
     )
     weight_map = {
-        k: p for k, p in _und_weight_map(desc["shard_paths"]).items()
+        k: p for k, p in _und_weight_map(shard_paths).items()
         if not is_dropped_key(k) and is_und_key(k)
     }
-    handles = {p: safe_open(p, framework="pt", device="cpu").__enter__() for p in set(weight_map.values())}
+    validated_unique = validate_cosmos3_shard_paths(sorted(set(weight_map.values())))
+    handles = {p: safe_open(p, framework="pt", device="cpu").__enter__() for p in validated_unique}
 
     def fetch(key: str):
         return handles[weight_map[key]].get_tensor(key)

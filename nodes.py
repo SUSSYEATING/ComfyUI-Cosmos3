@@ -11,6 +11,9 @@ import comfy.model_management
 import comfy.utils
 
 from .cosmos3.loader import (
+    ALLOWED_COSMOS3_REPOS,
+    Cosmos3UndTowerHandle,
+    cosmos3_base_repo_options,
     cosmos3_checkpoint_options,
     load_cosmos3_model,
     load_cosmos3_tokenizer,
@@ -20,6 +23,7 @@ from .cosmos3.loader import (
 )
 from .cosmos3.reasoner import clear_reasoner_cache, load_cosmos3_edge_reasoner_bundle
 from .cosmos3.scheduler import compute_cosmos3_sigmas
+from .cosmos3.tokenizer import Cosmos3TextEncoderWrapper
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +53,9 @@ class Cosmos3Loader:
                 }),
             },
             "optional": {
-                "base_repo": ("STRING", {
+                "base_repo": (cosmos3_base_repo_options(), {
                     "default": "auto",
-                    "tooltip": "Base config/VAE/tokenizer source (`auto` infers nvidia/Cosmos3-Edge, Nano, or Super; or specify a local directory / HF repo ID).",
+                    "tooltip": "Base config/VAE/tokenizer source (`auto` infers nvidia/Cosmos3-Edge, Nano, or Super; or select an allowlisted official repo / local folder under models/cosmos3/).",
                 }),
                 "split_reasoner": ("BOOLEAN", {
                     "default": False,
@@ -77,7 +81,7 @@ class Cosmos3Loader:
         text_encoder = load_cosmos3_tokenizer(aux_source)
 
         audio_vae = None
-        if os.path.isdir(os.path.join(aux_source, "sound_tokenizer")):
+        if aux_source not in ALLOWED_COSMOS3_REPOS and os.path.isdir(os.path.join(aux_source, "sound_tokenizer")):
             from .cosmos3.avae import Cosmos3AudioVAE
             audio_vae = Cosmos3AudioVAE(aux_source)
 
@@ -100,7 +104,7 @@ class Cosmos3UndTowerLoader:
                 "weight_dtype": (["default", "fp8_e4m3fn", "int8"], {"default": "default"}),
             },
             "optional": {
-                "base_repo": ("STRING", {"default": "auto"}),
+                "base_repo": (cosmos3_base_repo_options(), {"default": "auto"}),
             },
         }
 
@@ -161,6 +165,8 @@ class Cosmos3TextEncode:
         add_duration_template: bool,
         und_tower=None,
     ):
+        if not isinstance(text_encoder, Cosmos3TextEncoderWrapper):
+            raise TypeError("Invalid Cosmos3 text encoder handle.")
         token_ids = text_encoder.tokenize(
             prompt,
             width=width,
@@ -174,6 +180,8 @@ class Cosmos3TextEncode:
         extras = {"cosmos3_fps": float(fps)}
 
         if und_tower is not None:
+            if not isinstance(und_tower, Cosmos3UndTowerHandle):
+                raise TypeError("Invalid Cosmos3 understanding tower handle.")
             device = comfy.model_management.get_torch_device()
             ids = torch.tensor(token_ids, dtype=torch.long, device=device)
             with torch.inference_mode():
@@ -199,6 +207,8 @@ class Cosmos3DefaultNegativePrompt:
     CATEGORY = "Cosmos3"
 
     def get_negative_prompt(self, text_encoder):
+        if not isinstance(text_encoder, Cosmos3TextEncoderWrapper):
+            raise TypeError("Invalid Cosmos3 text encoder handle.")
         return (text_encoder.default_negative_prompt(),)
 
 
@@ -338,7 +348,7 @@ class Cosmos3Reasoner:
             },
             "optional": {
                 "image": ("IMAGE", {"tooltip": "Optional single image or video-frame batch [N, H, W, 3]."}),
-                "base_repo": ("STRING", {"default": "auto"}),
+                "base_repo": (cosmos3_base_repo_options(), {"default": "auto"}),
                 "max_pixels": ("INT", {"default": 1048576, "min": 65536, "max": 4194304, "step": 65536}),
             },
         }
@@ -462,6 +472,10 @@ class Cosmos3AudioDecode:
     CATEGORY = "Cosmos3"
 
     def decode(self, audio_vae, audio_latent):
+        from .cosmos3.avae import Cosmos3AudioVAE
+
+        if not isinstance(audio_vae, Cosmos3AudioVAE):
+            raise TypeError("Invalid Cosmos3AudioVAE handle.")
         waveform = audio_vae.decode(audio_latent["samples"]).float().cpu()
         n_samples = audio_latent.get("cosmos3_audio_samples")
         if n_samples is not None:
