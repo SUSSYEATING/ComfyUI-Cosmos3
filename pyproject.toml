@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-cosmos3"
 description = "ComfyUI custom nodes for NVIDIA Cosmos3 (Edge, Nano, Super) with native ConvRot INT8/INT6/INT4 support and pure-PyTorch VLM reasoning."
-version = "1.1.1"
+version = "1.1.2"
 license = { file = "LICENSE" }
 dependencies = [
     "comfy-kitchen>=0.2.41",
@@ -20,4 +20,5 @@ Documentation = "https://huggingface.co/SUSSYEATING/Cosmos3-Edge-ConvRot"
 [tool.comfy]
 PublisherId = "sussyeating"
 DisplayName = "ComfyUI Cosmos3"
-Icon = ""
+Icon = "https://raw.githubusercontent.com/SUSSYEATING/ComfyUI-Cosmos3/main/assets/icon.png"
+Banner = "https://raw.githubusercontent.com/SUSSYEATING/ComfyUI-Cosmos3/main/assets/banner.png"
