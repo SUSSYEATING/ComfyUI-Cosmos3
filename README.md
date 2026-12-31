@@ -59,9 +59,10 @@ Drag any image below into ComfyUI to load the workflow, or download the JSON dir
 
 <table>
 <tr>
-<td align="center"><img src="example_workflows/cosmos3_edge_t2v.png" width="190" alt="Text to Video"><br><b>Text to Video</b><br><a href="example_workflows/cosmos3_edge_t2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_t2v.png">PNG</a></td>
-<td align="center"><img src="example_workflows/cosmos3_edge_i2v.png" width="190" alt="Image to Video"><br><b>Image to Video</b><br><a href="example_workflows/cosmos3_edge_i2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_i2v.png">PNG</a></td>
-<td align="center"><img src="example_workflows/cosmos3_edge_reasoner.png" width="190" alt="Reasoner (VLM)"><br><b>Reasoner (VLM)</b><br><a href="example_workflows/cosmos3_edge_reasoner.json">JSON</a> · <a href="example_workflows/cosmos3_edge_reasoner.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_t2v.png" width="165" alt="Text to Video"><br><b>Text to Video</b><br><a href="example_workflows/cosmos3_edge_t2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_t2v.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_i2v.png" width="165" alt="Image to Video"><br><b>Image to Video</b><br><a href="example_workflows/cosmos3_edge_i2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_i2v.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_t2i.png" width="165" alt="Text to Image"><br><b>Text to Image</b><br><a href="example_workflows/cosmos3_edge_t2i.json">JSON</a> · <a href="example_workflows/cosmos3_edge_t2i.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_reasoner.png" width="165" alt="Reasoner (VLM)"><br><b>Reasoner (VLM)</b><br><a href="example_workflows/cosmos3_edge_reasoner.json">JSON</a> · <a href="example_workflows/cosmos3_edge_reasoner.png">PNG</a></td>
 </tr>
 </table>
 
