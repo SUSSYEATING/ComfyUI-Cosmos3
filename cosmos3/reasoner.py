@@ -13,10 +13,12 @@ Implements exact upstream:
 from __future__ import annotations
 
 import gc
+import functools
+import inspect
 import itertools
 import json
 import math
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -25,6 +27,8 @@ from safetensors.torch import load_file as safetensors_load_file
 from transformers import AutoTokenizer
 
 import comfy.model_management
+import comfy.model_patcher
+import comfy.ops
 
 from .convrot_ops import apply_convrot_to_module
 from .loader import resolve_aux_file, resolve_checkpoint_target, validate_aux_source, validate_cosmos3_shard_paths
@@ -109,10 +113,12 @@ class _VisionEmbeddings(nn.Module):
         self.position_embedding = nn.Embedding(num_patches, hidden_size)
 
     def forward(self, pixel_values: torch.Tensor, grid_thw: torch.LongTensor) -> torch.Tensor:
-        target_dtype = self.patch_embedding.weight.dtype
+        target_dtype = pixel_values.dtype
+        target_device = pixel_values.device
         patch_embeds = self.patch_embedding(pixel_values.to(dtype=target_dtype))
 
-        pos_grid = self.position_embedding.weight.reshape(
+        pos_w = self.position_embedding.weight.to(device=target_device, dtype=target_dtype)
+        pos_grid = pos_w.reshape(
             self.position_embedding_size, self.position_embedding_size, -1
         ).permute(2, 0, 1).unsqueeze(0)
         src_dtype = pos_grid.dtype
@@ -433,9 +439,13 @@ class Cosmos3EdgeReasonerModel(nn.Module):
         top_p: float = 0.95,
         seed: int = 42,
         max_pixels: int = 1024 * 1024,
+        device: Optional[torch.device] = None,
+        dtype: Optional[torch.dtype] = None,
     ) -> Tuple[str, str, str]:
-        device = next(self.embed_tokens.parameters()).device
-        dtype = self.embed_tokens.weight.dtype
+        if device is None:
+            device = comfy.model_management.get_torch_device()
+        if dtype is None:
+            dtype = getattr(self, "_compute_dtype", torch.bfloat16)
 
         grid_thw = None
         img_embeds = None
@@ -536,7 +546,7 @@ class Cosmos3EdgeReasonerModel(nn.Module):
 
 
 # =============================================================================
-# 4. Single-Slot Reasoner Cache (Cooperates With ComfyUI VRAM Management)
+# 4. ComfyUI Native DynamicVRAM Patcher & Weight-Streaming Reasoner Loader
 # =============================================================================
 
 _REASONER_CACHE: dict = {"key": None, "bundle": None}
@@ -547,9 +557,172 @@ def clear_reasoner_cache() -> None:
         _REASONER_CACHE["bundle"] = None
         _REASONER_CACHE["key"] = None
         gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
         comfy.model_management.soft_empty_cache()
+
+
+def _wrap_custom_norm_for_comfy_cast(mod: nn.Module) -> bool:
+    if not hasattr(mod, "weight") or not isinstance(mod.weight, nn.Parameter):
+        return False
+    if getattr(mod, "_cosmos3_comfy_norm_wrapped", False):
+        return True
+    orig_fwd = mod.forward
+    mod.weight_function = []
+    mod.bias_function = []
+    mod.comfy_cast_weights = False
+    if not hasattr(mod, "bias"):
+        mod.bias = None
+
+    @functools.wraps(orig_fwd)
+    def _cast_fwd(x: torch.Tensor, *args, **kwargs):
+        need_cast = (
+            getattr(mod, "comfy_cast_weights", False)
+            or len(getattr(mod, "weight_function", ())) > 0
+            or len(getattr(mod, "bias_function", ())) > 0
+            or mod.weight.device != x.device
+        )
+        if need_cast:
+            orig_w = mod._parameters.get("weight")
+            orig_b = mod._parameters.get("bias")
+            if hasattr(comfy.ops, "CastBiasWeightContext"):
+                with comfy.ops.CastBiasWeightContext(mod, x, offloadable=True) as (w, b):
+                    try:
+                        mod._parameters["weight"] = w
+                        if b is not None and "bias" in mod._parameters:
+                            mod._parameters["bias"] = b
+                        return orig_fwd(x, *args, **kwargs)
+                    finally:
+                        mod._parameters["weight"] = orig_w
+                        if "bias" in mod._parameters:
+                            mod._parameters["bias"] = orig_b
+            else:
+                w, b = comfy.ops.cast_bias_weight(mod, x)
+                try:
+                    mod._parameters["weight"] = w
+                    if b is not None and "bias" in mod._parameters:
+                        mod._parameters["bias"] = b
+                    return orig_fwd(x, *args, **kwargs)
+                finally:
+                    mod._parameters["weight"] = orig_w
+                    if "bias" in mod._parameters:
+                        mod._parameters["bias"] = orig_b
+        return orig_fwd(x, *args, **kwargs)
+
+    mod.forward = _cast_fwd
+    mod._cosmos3_comfy_norm_wrapped = True
+    return True
+
+
+def _enable_reasoner_weight_streaming(model: nn.Module) -> int:
+    swaps = {
+        nn.Linear: comfy.ops.disable_weight_init.Linear,
+        nn.LayerNorm: comfy.ops.disable_weight_init.LayerNorm,
+        nn.Embedding: comfy.ops.disable_weight_init.Embedding,
+    }
+    try:
+        from comfy.quant_ops import QuantizedTensor
+    except Exception:
+        QuantizedTensor = None
+
+    streamed = 0
+    for mod in model.modules():
+        new_cls = swaps.get(type(mod))
+        if new_cls is not None:
+            mod.__class__ = new_cls
+            mod.weight_function = []
+            mod.bias_function = []
+            has_qt = QuantizedTensor is not None and isinstance(getattr(mod, "weight", None), QuantizedTensor)
+            mod.comfy_cast_weights = bool(has_qt)
+            if not hasattr(mod, "bias"):
+                mod.bias = None
+            streamed += 1
+        elif "norm" in type(mod).__name__.lower() and hasattr(mod, "weight") and isinstance(mod.weight, nn.Parameter):
+            if _wrap_custom_norm_for_comfy_cast(mod):
+                streamed += 1
+    return streamed
+
+
+def _hydrate_reasoner_quantized_tensors(merged_sd: Dict[str, Any], compute_dtype: torch.dtype) -> Optional[str]:
+    try:
+        from comfy.quant_ops import QUANT_ALGOS, QuantizedTensor, get_layout_class
+    except Exception:
+        return None
+
+    q_keys = [k for k in merged_sd if k.endswith(".comfy_quant")]
+    if not q_keys:
+        return None
+
+    layers_conf: Dict[str, Dict[str, Any]] = {}
+    for k in q_keys:
+        prefix = k[: -len(".comfy_quant")]
+        layers_conf[prefix] = json.loads(bytes(merged_sd[k].tolist()).decode("utf-8"))
+
+    needed_fmts = {conf.get("format", "int8_tensorwise") for conf in layers_conf.values()}
+    if not needed_fmts.issubset(set(QUANT_ALGOS.keys())):
+        return None
+
+    for k in q_keys:
+        merged_sd.pop(k, None)
+
+    for prefix, conf in sorted(layers_conf.items()):
+        w_key = f"{prefix}.weight"
+        if w_key not in merged_sd:
+            continue
+        fmt = conf.get("format", "int8_tensorwise")
+        qconfig = QUANT_ALGOS[fmt]
+        layout_type = qconfig["comfy_tensor_layout"]
+        layout_cls = get_layout_class(layout_type)
+        weight = merged_sd[w_key]
+        params_conf = conf.get("params", {}) if isinstance(conf.get("params"), dict) else {}
+
+        if fmt == "int8_tensorwise":
+            scale = merged_sd.pop(f"{prefix}.weight_scale")
+            scales: Dict[str, Any] = {"scale": scale}
+            if conf.get("convrot", params_conf.get("convrot", False)):
+                scales["convrot"] = True
+                scales["convrot_groupsize"] = int(
+                    conf.get("convrot_groupsize", params_conf.get("convrot_groupsize", 256))
+                )
+            orig_shape = tuple(weight.shape)
+        elif fmt in ("asym_w4a8_int8", "w6a8_int8"):
+            s_rel = merged_sd.pop(f"{prefix}.weight_s_rel", None)
+            if s_rel is None:
+                s_rel = merged_sd.pop(f"{prefix}.weight_scale_rel")
+            if s_rel.dtype == torch.uint8:
+                s_rel = s_rel.view(torch.float8_e4m3fn)
+            s_channel = merged_sd.pop(f"{prefix}.weight_s_channel", None)
+            if s_channel is None:
+                s_channel = merged_sd.pop(f"{prefix}.weight_scale")
+            codebook = merged_sd.pop(f"{prefix}.weight_codebook", None)
+            group_size = int(conf.get("group_size", params_conf.get("group_size", 16)))
+            convrot_groupsize = int(conf.get("convrot_groupsize", params_conf.get("convrot_groupsize", 256)))
+            orig_shape = (int(weight.shape[0]), int(s_rel.shape[1]) * group_size)
+            scales = {
+                "scale": s_rel,
+                "s_channel": s_channel,
+                "codebook": codebook,
+                "group_size": group_size,
+                "convrot_groupsize": convrot_groupsize,
+            }
+        else:
+            return None
+
+        merged_sd.pop(f"{prefix}.input_scale", None)
+        params = layout_cls.Params(**scales, orig_dtype=compute_dtype, orig_shape=orig_shape)
+        merged_sd[w_key] = QuantizedTensor(weight.to(dtype=qconfig["storage_t"]), layout_type, params)
+
+    return "+".join(sorted(needed_fmts))
+
+
+def _create_reasoner_patcher(model: nn.Module, load_device, offload_device):
+    base = getattr(comfy.model_patcher, "CoreModelPatcher", comfy.model_patcher.ModelPatcher)
+    if (
+        load_device is not None
+        and comfy.model_management.is_device_cpu(load_device)
+        and hasattr(comfy.model_patcher, "ModelPatcherDynamic")
+        and issubclass(base, comfy.model_patcher.ModelPatcherDynamic)
+    ):
+        base = comfy.model_patcher.ModelPatcher
+    return base(model, load_device=load_device, offload_device=offload_device)
 
 
 def _extract_und_sd(shard_paths: List[str]) -> dict[str, torch.Tensor]:
@@ -589,8 +762,8 @@ def load_cosmos3_edge_reasoner_bundle(checkpoint: str, base_repo: str = "auto") 
         return _REASONER_CACHE["bundle"]
 
     clear_reasoner_cache()
-    comfy.model_management.unload_all_models()
-    device = comfy.model_management.get_torch_device()
+    load_device = comfy.model_management.get_torch_device()
+    offload_device = comfy.model_management.unet_offload_device()
     dtype = torch.bfloat16
 
     cfg_path = resolve_aux_file(aux_source, "config.json")
@@ -606,8 +779,9 @@ def load_cosmos3_edge_reasoner_bundle(checkpoint: str, base_repo: str = "auto") 
         tokenizer = AutoTokenizer.from_pretrained(aux_source, local_files_only=False, trust_remote_code=False)
 
     model = Cosmos3EdgeReasonerModel(cfg).to(dtype=dtype)
+    model._compute_dtype = dtype
 
-    # Load BF16 vision_encoder + projector
+    # Load BF16 vision_encoder + projector onto CPU
     vis_path = resolve_aux_file(aux_source, "vision_encoder/model.safetensors")
     vis_raw = safetensors_load_file(vis_path, device="cpu")
     vis_sd = {}
@@ -616,19 +790,43 @@ def load_cosmos3_edge_reasoner_bundle(checkpoint: str, base_repo: str = "auto") 
         vis_sd[nk] = v.to(dtype) if v.is_floating_point() else v
     del vis_raw
 
-    # Load UND tower + lm_head (BF16 or ConvRot INT8/INT6/INT4)
+    # Load UND tower + lm_head (BF16 or ConvRot INT8/INT6/INT4) onto CPU for ComfyUI DynamicVRAM
     und_sd = _extract_und_sd(shard_paths)
-    merged = {}
+    merged: Dict[str, Any] = {}
     merged.update(vis_sd)
     merged.update(und_sd)
     del vis_sd, und_sd
 
-    info = apply_convrot_to_module(model, merged, dtype=dtype, device=device)
-    del merged
-    model.eval().requires_grad_(False)
-    print(f"[Cosmos3 Reasoner] Loaded '{checkpoint}' -> {info}", flush=True)
+    hydrated_fmt = _hydrate_reasoner_quantized_tensors(merged, dtype)
+    if hydrated_fmt is not None or not any(k.endswith(".comfy_quant") for k in merged):
+        missing, _ = model.load_state_dict(merged, strict=False, assign=True)
+        try:
+            from comfy.quant_ops import QuantizedTensor
+        except Exception:
+            QuantizedTensor = None
 
-    bundle = {"model": model, "tokenizer": tokenizer, "info": info}
+        def _cast_cpu(t: torch.Tensor):
+            if QuantizedTensor is not None and isinstance(t, QuantizedTensor):
+                return t
+            if t.is_floating_point() and t.dtype != dtype:
+                return t.to(device="cpu", dtype=dtype)
+            return t.to(device="cpu") if t.device.type != "cpu" else t
+
+        model._apply(_cast_cpu)
+        streamed = _enable_reasoner_weight_streaming(model)
+        info = {"mode": "comfy_dynamic_vram", "format": hydrated_fmt or "bfloat16", "streamed_modules": streamed, "missing": len(missing)}
+    else:
+        info = apply_convrot_to_module(model, merged, dtype=dtype, device=offload_device)
+        streamed = _enable_reasoner_weight_streaming(model)
+        info["mode"] = "comfy_kitchen_module_fallback"
+        info["streamed_modules"] = streamed
+    del merged
+
+    model.eval().requires_grad_(False)
+    patcher = _create_reasoner_patcher(model, load_device=load_device, offload_device=offload_device)
+    print(f"[Cosmos3 Reasoner] Loaded '{checkpoint}' (DynamicVRAM) -> {info}", flush=True)
+
+    bundle = {"model": model, "patcher": patcher, "tokenizer": tokenizer, "info": info, "load_device": load_device, "dtype": dtype}
     _REASONER_CACHE["key"] = key
     _REASONER_CACHE["bundle"] = bundle
     return bundle

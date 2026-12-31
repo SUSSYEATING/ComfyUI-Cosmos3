@@ -26,7 +26,7 @@ Browse all ConvRot models on [huggingface.co/SUSSYEATING](https://huggingface.co
 | `Cosmos3EmptyLatentVideo` | **Cosmos3 Empty Latent Video** | Empty Wan2.2 48-ch latent (`length=1` for T2I, `4k+1` for video) |
 | `Cosmos3ImageToVideo` | **Cosmos3 Image to Video** | First-frame I2V conditioning |
 | `Cosmos3Scheduler` | **Cosmos3 Scheduler (UniPC sigmas)** | FlowUniPC shifted sigmas (`5.0` @ 480p, `10.0` @ 720p, or `distilled_4step`) |
-| `Cosmos3Reasoner` | **Cosmos3 Edge Reasoner (VLM / `<think>`)** | Pure-PyTorch SigLIP2 + ConvRot UND VLM Reasoning (`<think>` + VQA) over images, video frame batches, or text |
+| `Cosmos3Reasoner` | **Cosmos3 Edge Reasoner (VLM / `<think>`)** | Pure-PyTorch SigLIP2 + ConvRot UND VLM Reasoning (`<think>` + VQA) over images, video frame batches, or text with native ComfyUI DynamicVRAM streaming |
 | `Cosmos3EmptyAVLatentVideo` / `Cosmos3SplitAVLatent` / `Cosmos3AudioDecode` | **Cosmos3 AV Nodes** | Joint 48 kHz stereo Audio+Video nodes for checkpoints with a `sound_tokenizer` (e.g. Cosmos3-Nano) |
 
 ---
@@ -50,6 +50,20 @@ pip install -r ComfyUI-Cosmos3/requirements.txt
 1. Place any Cosmos3 `.safetensors` checkpoint (e.g. `cosmos3-edge-int8-convrot.safetensors`, `int6`, or `int4`) into `ComfyUI/models/cosmos3/` (or `ComfyUI/models/diffusion_models/`).
 2. Auxiliary files (`transformer/config.json`, `vae/`, tokenizer, and `vision_encoder/` for reasoning) load locally from `ComfyUI/models/cosmos3/<ModelName>/` if present or download automatically from Hugging Face Hub on first run and reuse offline afterward.
 3. Restart ComfyUI and wire **Cosmos3 Loader** → **Cosmos3 Text Encode** → **CFGGuider** + **SamplerCustomAdvanced** (`uni_pc_bh2`, `Cosmos3 Scheduler`) → **VAEDecode**, or run **Cosmos3 Edge Reasoner** directly on images/video frames.
+
+---
+
+## Example Workflows
+
+Drag any image below into ComfyUI to load the workflow, or download the JSON directly. Also available in ComfyUI's **Templates** browser after installing the node pack.
+
+<table>
+<tr>
+<td align="center"><img src="example_workflows/cosmos3_edge_t2v.png" width="190" alt="Text to Video"><br><b>Text to Video</b><br><a href="example_workflows/cosmos3_edge_t2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_t2v.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_i2v.png" width="190" alt="Image to Video"><br><b>Image to Video</b><br><a href="example_workflows/cosmos3_edge_i2v.json">JSON</a> · <a href="example_workflows/cosmos3_edge_i2v.png">PNG</a></td>
+<td align="center"><img src="example_workflows/cosmos3_edge_reasoner.png" width="190" alt="Reasoner (VLM)"><br><b>Reasoner (VLM)</b><br><a href="example_workflows/cosmos3_edge_reasoner.json">JSON</a> · <a href="example_workflows/cosmos3_edge_reasoner.png">PNG</a></td>
+</tr>
+</table>
 
 ---
 

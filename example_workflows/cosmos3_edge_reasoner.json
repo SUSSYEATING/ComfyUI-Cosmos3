@@ -1,0 +1,831 @@
+{
+  "id": "8b5c165b-3728-5895-8951-c899fc8996b0",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "5d41cb61-3cfa-5ac5-9751-0a3d86830519",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        340,
+        100
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "enable_thinking",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "Enable Thinking",
+          "widget": {
+            "name": "enable_thinking"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "Enable Thinking",
+          "name": "enable_thinking",
+          "type": "BOOLEAN",
+          "links": [
+            1
+          ],
+          "slot_index": 0,
+          "label": "Enable Thinking"
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "previewExposures": []
+      },
+      "title": "Extra Options",
+      "widgets_values": [
+        true
+      ],
+      "widgets_values_named": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        140
+      ],
+      "size": [
+        300,
+        290
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "image"
+          }
+        },
+        {
+          "localized_name": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "link": null,
+          "widget": {
+            "name": "upload"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        },
+        {
+          "localized_name": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "title": "Image (Bypass for text-only)",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "example.png",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 3,
+      "type": "4b297dc3-56bd-5ab6-afe5-aaabd74073ff",
+      "pos": [
+        410,
+        0
+      ],
+      "size": [
+        480,
+        320
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": null,
+          "label": "Prompt",
+          "widget": {
+            "name": "prompt"
+          }
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "link": null,
+          "label": "Seed",
+          "widget": {
+            "name": "seed"
+          }
+        },
+        {
+          "name": "enable_thinking",
+          "type": "BOOLEAN",
+          "link": 1,
+          "label": "Enable Thinking",
+          "widget": {
+            "name": "enable_thinking"
+          }
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2,
+          "label": "Image",
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "Answer",
+          "name": "answer",
+          "type": "STRING",
+          "links": [
+            3
+          ],
+          "slot_index": 0,
+          "label": "Answer"
+        },
+        {
+          "localized_name": "Thinking",
+          "name": "thinking",
+          "type": "STRING",
+          "links": [
+            4
+          ],
+          "slot_index": 1,
+          "label": "Thinking"
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "previewExposures": [],
+        "control_after_generate": "randomize"
+      },
+      "title": "Cosmos3-Edge Reasoner (VQA)",
+      "widgets_values": [
+        "Describe what is happening in this scene and explain the physical interactions you see.",
+        42,
+        true
+      ],
+      "widgets_values_named": {
+        "prompt": "Describe what is happening in this scene and explain the physical interactions you see.",
+        "seed": 42,
+        "enable_thinking": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "pos": [
+        960,
+        0
+      ],
+      "size": [
+        440,
+        260
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "title": "Answer",
+      "widgets_values": [
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "id": 5,
+      "type": "PreviewAny",
+      "pos": [
+        960,
+        295
+      ],
+      "size": [
+        440,
+        200
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "title": "Thinking (<think>)",
+      "widgets_values": [
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        410,
+        405
+      ],
+      "size": [
+        480,
+        175
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "Cosmos3-Edge Reasoner (VQA)",
+      "widgets_values": [
+        "### Cosmos3-Edge — VLM Reasoner (`<think>` & VQA)\n- **Model:** `cosmos3-edge-int8-convrot.safetensors` in `ComfyUI/models/cosmos3/`.\n- Bypass `Image` (`Ctrl+B`) for pure text reasoning.\n- **Custom Node:** `ComfyUI-Cosmos3` (ComfyUI Manager)."
+      ],
+      "widgets_values_named": {
+        "text": "### Cosmos3-Edge — VLM Reasoner (`<think>` & VQA)\n- **Model:** `cosmos3-edge-int8-convrot.safetensors` in `ComfyUI/models/cosmos3/`.\n- Bypass `Image` (`Ctrl+B`) for pure text reasoning.\n- **Custom Node:** `ComfyUI-Cosmos3` (ComfyUI Manager)."
+      },
+      "color": "#222",
+      "bgcolor": "#000"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      3,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      3,
+      1,
+      5,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.85,
+      "offset": [
+        80,
+        60
+      ]
+    },
+    "workflowRendererVersion": "LG",
+    "ue_links": []
+  },
+  "version": 0.4,
+  "definitions": {
+    "subgraphs": [
+      {
+        "id": "5d41cb61-3cfa-5ac5-9751-0a3d86830519",
+        "version": 1,
+        "state": {
+          "lastGroupId": 0,
+          "lastNodeId": 1,
+          "lastLinkId": 2,
+          "lastRerouteId": 0
+        },
+        "revision": 0,
+        "config": {},
+        "name": "Extra Options",
+        "inputNode": {
+          "id": -10,
+          "bounding": [
+            -360,
+            0,
+            180,
+            100
+          ]
+        },
+        "outputNode": {
+          "id": -20,
+          "bounding": [
+            460,
+            0,
+            180,
+            100
+          ]
+        },
+        "inputs": [
+          {
+            "id": "b91080ca-28a1-5019-b5e6-fd429ec4a605",
+            "name": "enable_thinking",
+            "type": "BOOLEAN",
+            "linkIds": [
+              1
+            ],
+            "pos": [
+              -180,
+              30
+            ],
+            "label": "Enable Thinking",
+            "localized_name": "Enable Thinking"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "4a658c8f-8bf8-5059-9879-46020f52af3f",
+            "name": "enable_thinking",
+            "type": "BOOLEAN",
+            "linkIds": [
+              2
+            ],
+            "pos": [
+              480,
+              30
+            ],
+            "label": "Enable Thinking"
+          }
+        ],
+        "widgets": [],
+        "nodes": [
+          {
+            "id": 1,
+            "type": "PrimitiveBoolean",
+            "pos": [
+              0,
+              0
+            ],
+            "size": [
+              280,
+              70
+            ],
+            "flags": {},
+            "order": 0,
+            "mode": 0,
+            "inputs": [
+              {
+                "localized_name": "value",
+                "name": "value",
+                "type": "BOOLEAN",
+                "link": 1,
+                "widget": {
+                  "name": "value"
+                }
+              }
+            ],
+            "outputs": [
+              {
+                "localized_name": "BOOLEAN",
+                "name": "BOOLEAN",
+                "type": "BOOLEAN",
+                "links": [
+                  2
+                ],
+                "slot_index": 0
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "PrimitiveBoolean"
+            },
+            "title": "Enable Thinking",
+            "widgets_values": [
+              true
+            ]
+          }
+        ],
+        "links": [
+          {
+            "id": 1,
+            "origin_id": -10,
+            "origin_slot": 0,
+            "target_id": 1,
+            "target_slot": 0,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 2,
+            "origin_id": 1,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 0,
+            "type": "BOOLEAN"
+          }
+        ]
+      },
+      {
+        "id": "4b297dc3-56bd-5ab6-afe5-aaabd74073ff",
+        "version": 1,
+        "state": {
+          "lastGroupId": 0,
+          "lastNodeId": 1,
+          "lastLinkId": 6,
+          "lastRerouteId": 0
+        },
+        "revision": 0,
+        "config": {},
+        "name": "Cosmos3-Edge Reasoner (VQA)",
+        "inputNode": {
+          "id": -10,
+          "bounding": [
+            -360,
+            0,
+            180,
+            160
+          ]
+        },
+        "outputNode": {
+          "id": -20,
+          "bounding": [
+            600,
+            0,
+            180,
+            104
+          ]
+        },
+        "inputs": [
+          {
+            "id": "9003136b-4420-5a3b-aa84-ebaddeb6ab04",
+            "name": "prompt",
+            "type": "STRING",
+            "linkIds": [
+              1
+            ],
+            "pos": [
+              -180,
+              30
+            ],
+            "label": "Prompt",
+            "localized_name": "Prompt"
+          },
+          {
+            "id": "75656433-e08a-5b08-a2a1-28816379526d",
+            "name": "seed",
+            "type": "INT",
+            "linkIds": [
+              3
+            ],
+            "pos": [
+              -180,
+              58
+            ],
+            "label": "Seed",
+            "localized_name": "Seed"
+          },
+          {
+            "id": "d4de2d35-b3d6-5d0a-b63e-c61b53181c4f",
+            "name": "enable_thinking",
+            "type": "BOOLEAN",
+            "linkIds": [
+              2
+            ],
+            "pos": [
+              -180,
+              86
+            ],
+            "label": "Enable Thinking",
+            "localized_name": "Enable Thinking"
+          },
+          {
+            "id": "4a8d1b72-ab8f-5872-9c13-68bdde2bfee1",
+            "name": "image",
+            "type": "IMAGE",
+            "linkIds": [
+              4
+            ],
+            "pos": [
+              -180,
+              114
+            ],
+            "label": "Image",
+            "localized_name": "Image",
+            "shape": 7
+          }
+        ],
+        "outputs": [
+          {
+            "id": "dd9ea7de-3bf5-59ad-aa03-71f1c532cffc",
+            "name": "answer",
+            "type": "STRING",
+            "linkIds": [
+              5
+            ],
+            "pos": [
+              620,
+              30
+            ],
+            "label": "Answer"
+          },
+          {
+            "id": "7cd3b11c-bef4-5dc8-a836-865c8f91ee4e",
+            "name": "thinking",
+            "type": "STRING",
+            "linkIds": [
+              6
+            ],
+            "pos": [
+              620,
+              58
+            ],
+            "label": "Thinking"
+          }
+        ],
+        "widgets": [],
+        "nodes": [
+          {
+            "id": 1,
+            "type": "Cosmos3Reasoner",
+            "pos": [
+              0,
+              0
+            ],
+            "size": [
+              420,
+              320
+            ],
+            "flags": {},
+            "order": 0,
+            "mode": 0,
+            "inputs": [
+              {
+                "localized_name": "checkpoint",
+                "name": "checkpoint",
+                "type": "COMBO",
+                "link": null,
+                "widget": {
+                  "name": "checkpoint"
+                }
+              },
+              {
+                "localized_name": "prompt",
+                "name": "prompt",
+                "type": "STRING",
+                "link": 1,
+                "widget": {
+                  "name": "prompt"
+                }
+              },
+              {
+                "localized_name": "enable_thinking",
+                "name": "enable_thinking",
+                "type": "BOOLEAN",
+                "link": 2,
+                "widget": {
+                  "name": "enable_thinking"
+                }
+              },
+              {
+                "localized_name": "max_new_tokens",
+                "name": "max_new_tokens",
+                "type": "INT",
+                "link": null,
+                "widget": {
+                  "name": "max_new_tokens"
+                }
+              },
+              {
+                "localized_name": "temperature",
+                "name": "temperature",
+                "type": "FLOAT",
+                "link": null,
+                "widget": {
+                  "name": "temperature"
+                }
+              },
+              {
+                "localized_name": "top_p",
+                "name": "top_p",
+                "type": "FLOAT",
+                "link": null,
+                "widget": {
+                  "name": "top_p"
+                }
+              },
+              {
+                "localized_name": "seed",
+                "name": "seed",
+                "type": "INT",
+                "link": 3,
+                "widget": {
+                  "name": "seed"
+                }
+              },
+              {
+                "localized_name": "image",
+                "name": "image",
+                "type": "IMAGE",
+                "link": 4,
+                "shape": 7
+              },
+              {
+                "localized_name": "base_repo",
+                "name": "base_repo",
+                "type": "COMBO",
+                "link": null,
+                "shape": 7,
+                "widget": {
+                  "name": "base_repo"
+                }
+              },
+              {
+                "localized_name": "max_pixels",
+                "name": "max_pixels",
+                "type": "INT",
+                "link": null,
+                "shape": 7,
+                "widget": {
+                  "name": "max_pixels"
+                }
+              }
+            ],
+            "outputs": [
+              {
+                "localized_name": "answer",
+                "name": "answer",
+                "type": "STRING",
+                "links": [
+                  5
+                ],
+                "slot_index": 0
+              },
+              {
+                "localized_name": "thinking",
+                "name": "thinking",
+                "type": "STRING",
+                "links": [
+                  6
+                ],
+                "slot_index": 1
+              },
+              {
+                "localized_name": "full_text",
+                "name": "full_text",
+                "type": "STRING",
+                "links": [],
+                "slot_index": 2
+              }
+            ],
+            "properties": {
+              "Node name for S&R": "Cosmos3Reasoner",
+              "models": [
+                {
+                  "name": "cosmos3-edge-int8-convrot.safetensors",
+                  "url": "https://huggingface.co/SUSSYEATING/Cosmos3-Edge-ConvRot/resolve/main/cosmos3-edge-int8-convrot.safetensors",
+                  "directory": "cosmos3",
+                  "hash": "ff36c5309242ce9598a116347a299ec90ad9ef40dd829dd3f12ee1bca55caf6d",
+                  "hash_type": "SHA256"
+                }
+              ]
+            },
+            "title": "Cosmos3 Edge Reasoner",
+            "widgets_values": [
+              "cosmos3-edge-int8-convrot.safetensors",
+              "Describe what is happening in this scene and explain the physical interactions you see.",
+              true,
+              512,
+              0.6,
+              0.95,
+              42,
+              "randomize",
+              "auto",
+              1048576
+            ]
+          }
+        ],
+        "links": [
+          {
+            "id": 1,
+            "origin_id": -10,
+            "origin_slot": 0,
+            "target_id": 1,
+            "target_slot": 1,
+            "type": "STRING"
+          },
+          {
+            "id": 2,
+            "origin_id": -10,
+            "origin_slot": 2,
+            "target_id": 1,
+            "target_slot": 2,
+            "type": "BOOLEAN"
+          },
+          {
+            "id": 3,
+            "origin_id": -10,
+            "origin_slot": 1,
+            "target_id": 1,
+            "target_slot": 6,
+            "type": "INT"
+          },
+          {
+            "id": 4,
+            "origin_id": -10,
+            "origin_slot": 3,
+            "target_id": 1,
+            "target_slot": 7,
+            "type": "IMAGE"
+          },
+          {
+            "id": 5,
+            "origin_id": 1,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 0,
+            "type": "STRING"
+          },
+          {
+            "id": 6,
+            "origin_id": 1,
+            "origin_slot": 1,
+            "target_id": -20,
+            "target_slot": 1,
+            "type": "STRING"
+          }
+        ]
+      }
+    ]
+  }
+}

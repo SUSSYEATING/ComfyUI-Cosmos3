@@ -372,6 +372,7 @@ class Cosmos3Reasoner:
         max_pixels: int = 1048576,
     ):
         bundle = load_cosmos3_edge_reasoner_bundle(checkpoint, base_repo=base_repo)
+        comfy.model_management.load_models_gpu([bundle["patcher"]])
         answer, thinking, full_text = bundle["model"].generate_text(
             tokenizer=bundle["tokenizer"],
             prompt=prompt,
@@ -382,6 +383,8 @@ class Cosmos3Reasoner:
             top_p=top_p,
             seed=seed,
             max_pixels=max_pixels,
+            device=bundle["load_device"],
+            dtype=bundle["dtype"],
         )
         return (answer, thinking, full_text)
 
