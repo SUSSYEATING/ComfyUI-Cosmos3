@@ -1,0 +1,11 @@
+ComfyUI-Cosmos3
+Copyright (c) 2026 SUSSYEATING
+
+Node code is distributed under the MIT License (see LICENSE).
+
+This repository includes and adapts Apache-2.0 licensed multimodal vision encoder, patch merger,
+and 3D mRoPE indexing code from:
+- NVIDIA Corporation & The HuggingFace Inc. team (`transformers` Cosmos3-Edge reference implementation)
+
+NVIDIA Cosmos3 model checkpoints are distributed separately on Hugging Face under the
+OpenMDW License Agreement, version 1.1 (https://openmdw.ai/license/1-1/).
