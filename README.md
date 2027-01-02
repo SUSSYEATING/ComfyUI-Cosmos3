@@ -70,4 +70,4 @@ Drag any image below into ComfyUI to load the workflow, or download the JSON dir
 
 ## License
 
-Node code is MIT-licensed (see [`LICENSE`](./LICENSE), including Apache-2.0 vision/mRoPE notices from Hugging Face `transformers`). NVIDIA Cosmos3 model weights remain under **OpenMDW-1.1**.
+Node code is MIT-licensed (see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE), including Apache-2.0 vision/mRoPE notices from Hugging Face `transformers`). NVIDIA Cosmos3 model weights remain under **OpenMDW-1.1**.
